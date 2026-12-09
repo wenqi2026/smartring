@@ -1,53 +1,65 @@
 #include "stm32f10x.h"
 
-//补上这个函数，解决缺少system_stm32f10x.c的链接报错
-void SystemInit(void)
-{
-
-}
+// 引脚定义
+#define LED_R_PIN   GPIO_Pin_5
+#define LED_R_PORT  GPIOB
+#define LED_G_PIN   GPIO_Pin_0
+#define LED_G_PORT  GPIOB
+#define LED_B_PIN   GPIO_Pin_1
+#define LED_B_PORT  GPIOB
 
 void Delay_ms(uint32_t ms)
 {
-	uint32_t i,j;
-	for(i = ms; i > 0; i--)
-		for(j = 7200; j > 0; j--);
+    uint32_t i,j;
+    for(i = 0; i < ms; i++)
+        for(j = 0; j < 7200; j++);
 }
 
-void BEEP_Init(void)
+void RGB_GPIO_Init(void)
 {
-	GPIO_InitTypeDef GPIO_InitStruct;
-	RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA, ENABLE);
-	
-	GPIO_InitStruct.GPIO_Pin = GPIO_Pin_8;
-	GPIO_InitStruct.GPIO_Mode = GPIO_Mode_Out_PP;
-	GPIO_InitStruct.GPIO_Speed = GPIO_Speed_50MHz;
-	GPIO_Init(GPIOA, &GPIO_InitStruct);
-	
-	GPIO_ResetBits(GPIOA, GPIO_Pin_8);
+    GPIO_InitTypeDef GPIO_InitStructure;
+    RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB, ENABLE);
+
+    GPIO_InitStructure.GPIO_Pin = LED_R_PIN | LED_G_PIN | LED_B_PIN;
+    GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
+    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
+    GPIO_Init(GPIOB, &GPIO_InitStructure);
+
+    // 全部熄灭（共阴，高电平灭）
+    GPIO_SetBits(GPIOB, LED_R_PIN | LED_G_PIN | LED_B_PIN);
 }
 
-#define BEEP_ON()   GPIO_SetBits(GPIOA, GPIO_Pin_8)
-#define BEEP_OFF()  GPIO_ResetBits(GPIOA, GPIO_Pin_8)
-
-//三长三短：长音500ms，短音200ms，间隔150ms
-void Beep_3Long3Short(void)
+// 共阴：0亮，1灭
+void SetRGB(uint8_t r, uint8_t g, uint8_t b)
 {
-	//三长音
-	BEEP_ON(); Delay_ms(500); BEEP_OFF(); Delay_ms(150);
-	BEEP_ON(); Delay_ms(500); BEEP_OFF(); Delay_ms(150);
-	BEEP_ON(); Delay_ms(500); BEEP_OFF(); Delay_ms(150);
-	//三短音
-	BEEP_ON(); Delay_ms(200); BEEP_OFF(); Delay_ms(150);
-	BEEP_ON(); Delay_ms(200); BEEP_OFF(); Delay_ms(150);
-	BEEP_ON(); Delay_ms(200); BEEP_OFF(); Delay_ms(150);
+    if(r) GPIO_ResetBits(LED_R_PORT, LED_R_PIN);
+    else  GPIO_SetBits(LED_R_PORT, LED_R_PIN);
+
+    if(g) GPIO_ResetBits(LED_G_PORT, LED_G_PIN);
+    else  GPIO_SetBits(LED_G_PORT, LED_G_PIN);
+
+    if(b) GPIO_ResetBits(LED_B_PORT, LED_B_PIN);
+    else  GPIO_SetBits(LED_B_PORT, LED_B_PIN);
 }
 
 int main(void)
 {
-	BEEP_Init();
-	while(1)
-	{
-		Beep_3Long3Short();
-		Delay_ms(2000); //整套播放完停顿2秒，循环
-	}
+    RGB_GPIO_Init();
+    while(1)
+    {
+        SetRGB(1,0,0);  //红
+        Delay_ms(800);
+        SetRGB(0,1,0);  //绿
+        Delay_ms(800);
+        SetRGB(0,0,1);  //蓝
+        Delay_ms(800);
+        SetRGB(1,1,0);  //黄
+        Delay_ms(800);
+        SetRGB(1,0,1);  //紫
+        Delay_ms(800);
+        SetRGB(0,1,1);  //青
+        Delay_ms(800);
+        SetRGB(1,1,1);  //白
+        Delay_ms(800);
+    }
 }
