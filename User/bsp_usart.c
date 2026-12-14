@@ -91,11 +91,8 @@ static uint8_t  s_beep_on   = 0;        /* 1：蜂鸣器常鸣；0：停止 */
 
 static volatile uint8_t s_rx_byte = 0;  /* 串口收到的字节 */
 static volatile uint8_t s_rx_flag = 0;  /* 1：有新字节待处理 */
+static uint16_t s_rx_tick = 0;          /* 上一次收到字节的时刻 */
 
-static uint8_t  s_cmd_lock = 0;        /* 1：同一串数据已响应过，后续字节只回显 */
-static uint16_t s_cmd_tick = 0;        /* 上一次收到字节的时刻 */
-
-static uint8_t  s_cmd_byte = 0;         /* 一串数据里的第一个字节 */
 
 static uint8_t  s_tx_buf[TX_BUF_SIZE];  /* 发送环形缓冲区 */
 static volatile uint16_t s_tx_head = 0; /* 下一个写入位置 */
@@ -212,9 +209,8 @@ void USART1_IRQHandler(void)
     {
         uint8_t ch = (uint8_t)(USART1->DR & 0xFFU);   /* 读 DR 同时清 RXNE */
 
-        USART1_PutChar(ch);                           /* 原样回显，实现 echo */
-
-        s_rx_byte = ch;
+        s_rx_byte = ch;                               /* 只保留这一串的最后一个字节 */
+        s_rx_tick = s_ms;                             /* 刷新静默计时 */
         s_rx_flag = 1;
     }
 
@@ -350,42 +346,26 @@ static uint8_t Key_Scan(uint8_t index)
 
 /*============================ 8. 串口命令解析 ============================*/
 
-/* 收到字节先记下来：一串数据里只有第一个字节当命令，其余只回显 */
+/* 收到一串数据后：静默 200ms 判定这一串已经发完，
+   只把最后一个字节回显出去，并用它解析命令（发 123 只回 3） */
 static void Cmd_Process(void)
 {
+    uint8_t cmd;
+
     if (!s_rx_flag)
     {
         return;
     }
 
+    if ((uint16_t)(s_ms - s_rx_tick) < CMD_GAP_MS)
+    {
+        return;                             /* 还在收，继续等这一串发完 */
+    }
+
     s_rx_flag = 0;
+    cmd = s_rx_byte;
 
-    if (!s_cmd_lock)
-    {
-        s_cmd_lock = 1;
-        s_cmd_byte = s_rx_byte;         /* 只记住这一串的第一个字节 */
-    }
-
-    s_cmd_tick = s_ms;                  /* 每收到一个字节都刷新静默计时 */
-}
-
-/* 静默 200ms 之后才执行命令，保证一次发送只响应一次 */
-static void Cmd_Execute(void)
-{
-    uint8_t cmd;
-
-    if (!s_cmd_lock)
-    {
-        return;
-    }
-
-    if ((uint16_t)(s_ms - s_cmd_tick) < CMD_GAP_MS)
-    {
-        return;
-    }
-
-    s_cmd_lock = 0;
-    cmd = s_cmd_byte;
+    USART1_PutChar(cmd);                    /* 只回显最后一个字节 */
 
     switch (cmd)
     {
@@ -450,6 +430,5 @@ void BSP_USART_Loop(void)
 
     Led_Process();
     Cmd_Process();
-    Cmd_Execute();
 }
 
