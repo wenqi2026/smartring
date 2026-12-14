@@ -485,6 +485,11 @@
               <FilePath>..\..\User\bsp_exti.c</FilePath>
             </File>
             <File>
+              <FileName>bsp_usart.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\User\bsp_usart.c</FilePath>
+            </File>
+            <File>
               <FileName>bsp_exti.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\..\User\bsp_exti.h</FilePath>
