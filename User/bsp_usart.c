@@ -335,18 +335,18 @@ static void Cmd_Process(void)
     {
     case '1':
         Led_Toggle();
-        USART1_SendString(s_led_run ? "\r\n[CMD 1] LED RUN\r\n" : "\r\n[CMD 1] LED OFF\r\n");
+        USART1_SendString(s_led_run ? "\r\n收到字符 1，RGB 全彩灯开始七色循环。\r\n" : "\r\n收到字符 1，RGB 全彩灯已经熄灭。\r\n");
         break;
 
     case '2':
         Beep_Toggle();
-        USART1_SendString(s_beep_on ? "\r\n[CMD 2] BEEP ON\r\n" : "\r\n[CMD 2] BEEP OFF\r\n");
+        USART1_SendString(s_beep_on ? "\r\n收到字符 2，蜂鸣器开始常鸣。\r\n" : "\r\n收到字符 2，蜂鸣器已经停止。\r\n");
         break;
 
     case 'h':
     case 'H':
     case '?':
-        USART1_SendString("\r\n1:LED  2:BEEP  h:help\r\n");
+        USART1_SendString("\r\n发送字符 1 可以切换七色灯，发送字符 2 可以切换蜂鸣器，其它字符只做原样回显。\r\n");
         break;
 
     default:
@@ -362,8 +362,8 @@ void BSP_USART_Init(void)
     TIM3_Config();
     USART1_Config();
 
-    USART1_SendString("\r\nSTM32F103 USART1 echo ready, 115200-8-N-1\r\n");
-    USART1_SendString("K1: LED   K2: BEEP   cmd: 1=LED 2=BEEP h=help\r\n");
+    USART1_SendString("\r\n串口中断实验已经启动，通信格式为 115200 波特率、8 位数据位、无校验、1 位停止位，单片机收到什么字符，就原样回显什么字符。\r\n");
+    USART1_SendString("按下 K1，RGB 全彩灯开始七色循环，再按一次 K1，灯熄灭；按下 K2，蜂鸣器常鸣，再按一次 K2，蜂鸣器停止。\r\n");
 }
 
 void BSP_USART_Loop(void)
@@ -378,13 +378,13 @@ void BSP_USART_Loop(void)
         if (Key_Scan(0U))
         {
             Led_Toggle();
-            USART1_SendString(s_led_run ? "\r\n[K1] LED RUN\r\n" : "\r\n[K1] LED OFF\r\n");
+            USART1_SendString(s_led_run ? "\r\nK1 已按下，RGB 全彩灯开始七色循环，红、绿、蓝、黄、青、紫、白依次点亮。\r\n" : "\r\nK1 又按了一下，RGB 全彩灯已经熄灭。\r\n");
         }
 
         if (Key_Scan(1U))
         {
             Beep_Toggle();
-            USART1_SendString(s_beep_on ? "\r\n[K2] BEEP ON\r\n" : "\r\n[K2] BEEP OFF\r\n");
+            USART1_SendString(s_beep_on ? "\r\nK2 已按下，蜂鸣器开始常鸣。\r\n" : "\r\nK2 又按了一下，蜂鸣器已经停止。\r\n");
         }
     }
 
