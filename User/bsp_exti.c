@@ -5,7 +5,7 @@
  *
  * 功能     ：
  *   K1（PA0 ，EXTI0 ，上升沿）-> RGB 全彩灯七色循环；再按一次熄灭
- *   K2（PC13，EXTI13，上升沿）-> 蜂鸣器常鸣；再按一次停止
+ *   K2（PC13，EXTI13，上升沿）-> 蜂鸣器三短三长三短（SOS）；再按一次停止
  *
  * 硬件连接（依据野火指南者原理图）：
  *   RGB 灯 ：共阳极接 3.3V，R-PB5、G-PB0、B-PB1，低电平点亮
@@ -71,6 +71,24 @@ static const RGB_Color g_colors[COLOR_NUM] =
     {1, 1, 1}           /* 白 */
 };
 
+/*============================ 2.1 蜂鸣器节奏表 ============================*/
+
+#define SOS_STEP_NUM        9
+
+typedef struct
+{
+    uint16_t on_ms;             /* 鸣叫时间 */
+    uint16_t off_ms;            /* 停止时间 */
+} BEEP_STEP;
+
+/* 三短(150ms) -> 三长(500ms) -> 三短(150ms)，一轮结束停 800ms 再循环 */
+static const BEEP_STEP g_sos[SOS_STEP_NUM] =
+{
+    {150, 150}, {150, 150}, {150, 450},     /* 短 短 短 */
+    {500, 200}, {500, 200}, {500, 450},     /* 长 长 长 */
+    {150, 150}, {150, 150}, {150, 800}      /* 短 短 短 */
+};
+
 /*============================ 3. 全局状态 ============================*/
 
 static volatile uint32_t s_ms = 0U;             /* 系统运行毫秒数 */
@@ -82,7 +100,10 @@ static volatile uint8_t  s_key2_event = 0U;     /* K2 按下事件标志 */
 static uint8_t  s_led_run = 0U;                  /* 0：灯灭；1：七色循环 */
 static uint8_t  s_color_index = 0U;             /* 当前颜色序号 */
 static uint32_t s_color_tick = 0U;              /* 上次换色时刻 */
-static uint8_t  s_beep_on = 0U;                  /* 0：蜂鸣器停；1：常鸣 */
+static uint8_t  s_beep_run = 0U;                  /* 0：停止；1：SOS 循环 */
+static uint8_t  s_beep_step = 0U;                 /* 当前第几个节奏 */
+static uint8_t  s_beep_phase = 0U;                /* 1：鸣叫；0：间隔 */
+static uint32_t s_beep_tick = 0U;                 /* 当前阶段开始时刻 */
 
 /*============================ 4. 内部函数声明 ============================*/
 
@@ -92,6 +113,7 @@ static void RGB_AllOff(void);
 static void RGB_Show(uint8_t index);
 static void BEEP_Init(void);
 static void Key_EXTI_Init(void);
+static void Beep_Process(void);
 
 /*============================ 5. 系统时基 ============================*/
 
@@ -286,6 +308,45 @@ static void RGB_Show(uint8_t index)
     }
 }
 
+/*============================ 9.1 蜂鸣器节奏 ============================*/
+
+/* 非阻塞播放三短三长三短，主循环每圈调用一次 */
+static void Beep_Process(void)
+{
+    uint32_t elapsed;
+
+    if (s_beep_run == 0U)
+    {
+        return;
+    }
+
+    elapsed = (uint32_t)(s_ms - s_beep_tick);
+
+    if (s_beep_phase != 0U)             /* 鸣叫阶段 */
+    {
+        if (elapsed >= (uint32_t)g_sos[s_beep_step].on_ms)
+        {
+            BEEP_OFF();
+            s_beep_phase = 0U;
+            s_beep_tick  = s_ms;
+        }
+    }
+    else                                /* 间隔阶段 */
+    {
+        if (elapsed >= (uint32_t)g_sos[s_beep_step].off_ms)
+        {
+            s_beep_step++;
+            if (s_beep_step >= SOS_STEP_NUM)
+            {
+                s_beep_step = 0U;       /* 一轮结束，从头再来 */
+            }
+            s_beep_phase = 1U;
+            s_beep_tick  = s_ms;
+            BEEP_ON();
+        }
+    }
+}
+
 /*============================ 10. 对外接口 ============================*/
 
 void BSP_Init(void)
@@ -316,19 +377,23 @@ void BSP_Loop(void)
         }
     }
 
-    /* ---------- K2：蜂鸣器开 / 关 ---------- */
+    /* ---------- K2：三短三长三短（SOS）开 / 关 ---------- */
     if (s_key2_event != 0U)
     {
         s_key2_event = 0U;
-        s_beep_on = (uint8_t)(s_beep_on ? 0U : 1U);
 
-        if (s_beep_on != 0U)
+        if (s_beep_run != 0U)
         {
-            BEEP_ON();                      /* 常鸣 */
+            s_beep_run = 0U;                /* 再按一次：立即停 */
+            BEEP_OFF();
         }
         else
         {
-            BEEP_OFF();                     /* 停止 */
+            s_beep_run   = 1U;              /* 按一下：从第一声短鸣开始 */
+            s_beep_step  = 0U;
+            s_beep_phase = 1U;
+            s_beep_tick  = s_ms;
+            BEEP_ON();
         }
     }
 
@@ -345,4 +410,6 @@ void BSP_Loop(void)
         }
         RGB_Show(s_color_index);
     }
+
+    Beep_Process();         /* 蜂鸣器三短三长三短节奏 */
 }
