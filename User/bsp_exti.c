@@ -17,6 +17,9 @@
  *   主循环根据事件标志切换状态、刷新灯色，全程不用 delay 死等，
  *   所以按 K2 时 K1 的灯色循环不会卡顿。
  *
+ *   注意     ：EXTI 直接配置寄存器，不依赖 stm32f10x_exti.c，
+ *            避免工程漏加该文件时出现 Undefined symbol 链接错误。
+ *
  * 修改记录：
  *   2026-12-14  新建，中断版 K1 控灯 / K2 控蜂鸣器
  ******************************************************************************/
@@ -84,7 +87,6 @@ static uint8_t  s_beep_on = 0U;                  /* 0：蜂鸣器停；1：常鸣 */
 /*============================ 4. 内部函数声明 ============================*/
 
 static void Time_Init(void);
-static void Delay_Ms(uint32_t ms);
 static void RGB_Init(void);
 static void RGB_AllOff(void);
 static void RGB_Show(uint8_t index);
@@ -93,31 +95,37 @@ static void Key_EXTI_Init(void);
 
 /*============================ 5. 系统时基 ============================*/
 
-/* SysTick 每 1ms 中断一次，中断服务函数在 stm32f10x_it.c 中调用本函数 */
-void Time_Tick(void)
+/* TIM2 每 1ms 中断一次，给按键消抖和 RGB 换色提供时基。
+   直接用寄存器配置，不依赖 stm32f10x_tim.c 和 stm32f10x_it.c。 */
+void TIM2_IRQHandler(void)
 {
-    s_ms++;
+    if ((TIM2->SR & TIM_SR_UIF) != 0U)
+    {
+        TIM2->SR = ~TIM_SR_UIF;         /* 写 1 清更新中断标志 */
+        s_ms++;
+    }
 }
 
 static void Time_Init(void)
 {
-    /* SystemCoreClock = 72MHz，72000 个时钟正好 1ms */
-    if (SysTick_Config(SystemCoreClock / 1000U) != 0U)
-    {
-        while (1)
-        {
-        }
-    }
-}
+    NVIC_InitTypeDef NVIC_InitStructure;
 
-/* 基于 SysTick 的毫秒延时，只在初始化阶段使用 */
-static void Delay_Ms(uint32_t ms)
-{
-    uint32_t start = s_ms;
+    /* TIM2 时钟 72MHz：72 分频后 1MHz，计 1000 次正好 1ms */
+    RCC->APB1ENR |= RCC_APB1ENR_TIM2EN;
 
-    while ((uint32_t)(s_ms - start) < ms)
-    {
-    }
+    TIM2->PSC = 72U - 1U;
+    TIM2->ARR = 1000U - 1U;
+    TIM2->CNT = 0U;
+    TIM2->EGR = TIM_EGR_UG;             /* 立即装载分频和重装值 */
+    TIM2->SR  = 0U;                      /* 清更新标志 */
+    TIM2->DIER |= TIM_DIER_UIE;          /* 允许更新中断 */
+    TIM2->CR1 |= TIM_CR1_CEN;            /* 启动 TIM2 */
+
+    NVIC_InitStructure.NVIC_IRQChannel = TIM2_IRQn;
+    NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 2;
+    NVIC_InitStructure.NVIC_IRQChannelSubPriority = 1;
+    NVIC_InitStructure.NVIC_IRQChannelCmd = ENABLE;
+    NVIC_Init(&NVIC_InitStructure);
 }
 
 /*============================ 6. GPIO 初始化 ============================*/
@@ -155,7 +163,6 @@ static void BEEP_Init(void)
 static void Key_EXTI_Init(void)
 {
     GPIO_InitTypeDef GPIO_InitStructure;
-    EXTI_InitTypeDef EXTI_InitStructure;
     NVIC_InitTypeDef NVIC_InitStructure;
 
     /* 外部中断要用 AFIO，必须同时打开 GPIOA、GPIOC、AFIO 时钟 */
@@ -172,20 +179,18 @@ static void Key_EXTI_Init(void)
     GPIO_InitStructure.GPIO_Pin   = KEY2_PIN;
     GPIO_Init(KEY2_PORT, &GPIO_InitStructure);
 
-    /* 把 PA0 映射到 EXTI0，把 PC13 映射到 EXTI13 */
-    GPIO_EXTILineConfig(GPIO_PortSourceGPIOA, GPIO_PinSource0);
-    GPIO_EXTILineConfig(GPIO_PortSourceGPIOC, GPIO_PinSource13);
+    /* 把 PA0 映射到 EXTI0，把 PC13 映射到 EXTI13。
+       这里直接写 AFIO 寄存器，不调用 stm32f10x_exti.c 的库函数，
+       工程即使漏加该文件也不会出现 Undefined symbol。 */
+    AFIO->EXTICR[0] = (AFIO->EXTICR[0] & ~0x000FUL) | 0x0000UL;   /* PA0  -> EXTI0  */
+    AFIO->EXTICR[3] = (AFIO->EXTICR[3] & ~0x00F0UL) | 0x0020UL;   /* PC13 -> EXTI13 */
 
-    /* EXTI0：上升沿触发（按下瞬间由低变高） */
-    EXTI_InitStructure.EXTI_Line    = EXTI_Line0;
-    EXTI_InitStructure.EXTI_Mode    = EXTI_Mode_Interrupt;
-    EXTI_InitStructure.EXTI_Trigger = EXTI_Trigger_Rising;
-    EXTI_InitStructure.EXTI_LineCmd = ENABLE;
-    EXTI_Init(&EXTI_InitStructure);
-
-    /* EXTI13：上升沿触发 */
-    EXTI_InitStructure.EXTI_Line    = EXTI_Line13;
-    EXTI_Init(&EXTI_InitStructure);
+    /* EXTI0、EXTI13：中断模式，只开上升沿 */
+    EXTI->IMR  |= (EXTI_Line0 | EXTI_Line13);
+    EXTI->EMR  &= ~(EXTI_Line0 | EXTI_Line13);
+    EXTI->RTSR |= (EXTI_Line0 | EXTI_Line13);
+    EXTI->FTSR &= ~(EXTI_Line0 | EXTI_Line13);
+    EXTI->PR    = (EXTI_Line0 | EXTI_Line13);    /* 写 1 清除可能残留的挂起位 */
 
     /* NVIC：EXTI0 中断 */
     NVIC_InitStructure.NVIC_IRQChannel                   = EXTI0_IRQn;
@@ -206,9 +211,9 @@ static void Key_EXTI_Init(void)
 /* K1：PA0 -> EXTI0 */
 void EXTI0_IRQHandler(void)
 {
-    if (EXTI_GetITStatus(EXTI_Line0) != RESET)
+    if ((EXTI->PR & EXTI_Line0) != 0U)
     {
-        EXTI_ClearITPendingBit(EXTI_Line0);     /* 先清标志，防止重复进中断 */
+        EXTI->PR = EXTI_Line0;                  /* 写 1 清标志，防止重复进中断 */
 
         /* 20ms 消抖：抖动产生的后续上升沿直接丢弃 */
         if ((uint32_t)(s_ms - s_key1_tick) >= KEY_DEBOUNCE_MS)
@@ -222,9 +227,9 @@ void EXTI0_IRQHandler(void)
 /* K2：PC13 -> EXTI13（和 EXTI10~15 共用一个中断入口） */
 void EXTI15_10_IRQHandler(void)
 {
-    if (EXTI_GetITStatus(EXTI_Line13) != RESET)
+    if ((EXTI->PR & EXTI_Line13) != 0U)
     {
-        EXTI_ClearITPendingBit(EXTI_Line13);
+        EXTI->PR = EXTI_Line13;
 
         if ((uint32_t)(s_ms - s_key2_tick) >= KEY_DEBOUNCE_MS)
         {

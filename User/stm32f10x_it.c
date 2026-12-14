@@ -27,7 +27,6 @@
 #include "stm32f10x_it.h"
 
 extern void TimingDelay_Decrement(void);
-extern void Time_Tick(void);
 
 /** @addtogroup STM32F10x_StdPeriph_Template
   * @{
@@ -139,8 +138,7 @@ void PendSV_Handler(void)
   */
 void SysTick_Handler(void)
 {
-  /* 1ms 系统时基，累加毫秒计数，供按键消抖和 RGB 换色使用 */
-  Time_Tick();
+  /* 本工程时基由 TIM2 1ms 中断提供，SysTick 不使用 */
 }
 
 
