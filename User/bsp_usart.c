@@ -48,6 +48,7 @@
 #define KEY2_PIN            GPIO_Pin_13
 
 #define KEY_SCAN_MS         20U         /* 按键采样周期，单位 ms */
+#define CMD_GAP_MS          200U        /* 同一串数据的判定间隔，单位 ms */
 #define RGB_STEP_MS         500U        /* 每种颜色停留时间，单位 ms */
 #define COLOR_NUM           7           /* 颜色个数：红绿蓝黄青紫白 */
 
@@ -89,6 +90,9 @@ static uint8_t  s_beep_on   = 0;        /* 1：蜂鸣器常鸣；0：停止 */
 
 static volatile uint8_t s_rx_byte = 0;  /* 串口收到的字节 */
 static volatile uint8_t s_rx_flag = 0;  /* 1：有新字节待处理 */
+
+static uint8_t  s_cmd_lock = 0;        /* 1：同一串数据已响应过，后续字节只回显 */
+static uint16_t s_cmd_tick = 0;        /* 上一次收到字节的时刻 */
 
 /*============================ 4. 底层配置 ============================*/
 
@@ -330,6 +334,21 @@ static void Cmd_Process(void)
 
     cmd = s_rx_byte;
     s_rx_flag = 0;
+
+    /* 200ms 内又收到字节，说明是同一串数据（例如发送 123），
+       只回显、不再重复执行命令，保证一次发送只响应一次 */
+    if (s_cmd_lock && ((uint16_t)(s_ms - s_cmd_tick) < CMD_GAP_MS))
+    {
+        s_cmd_tick = s_ms;
+        return;
+    }
+    s_cmd_lock = 0;
+
+    if ((cmd == '1') || (cmd == '2') || (cmd == 'h') || (cmd == 'H') || (cmd == '?'))
+    {
+        s_cmd_lock = 1;
+        s_cmd_tick = s_ms;
+    }
 
     switch (cmd)
     {
