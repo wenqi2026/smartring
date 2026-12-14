@@ -1,65 +1,25 @@
-#include "stm32f10x.h"
+/******************************************************************************
+ * 文件名   ：main.c
+ * 开发板   ：野火 STM32-F103-指南者（STM32F103VET6，72MHz）
+ * 库       ：STM32F10x 标准外设库 V3.5.0
+ *
+ * 功能     ：
+ *   K1（PA0 ）外部中断：按下 -> RGB 全彩灯七色循环；再按一次 -> 灯灭
+ *   K2（PC13）外部中断：按下 -> 蜂鸣器常鸣；再按一次 -> 蜂鸣器停止
+ *
+ * 说明     ：
+ *   初始化、中断服务函数、状态机都放在 bsp_exti.c / bsp_exti.h 中，
+ *   本文件只负责启动，方便以后把应用代码移植到别的工程。
+ ******************************************************************************/
 
-// 引脚定义
-#define LED_R_PIN   GPIO_Pin_5
-#define LED_R_PORT  GPIOB
-#define LED_G_PIN   GPIO_Pin_0
-#define LED_G_PORT  GPIOB
-#define LED_B_PIN   GPIO_Pin_1
-#define LED_B_PORT  GPIOB
-
-void Delay_ms(uint32_t ms)
-{
-    uint32_t i,j;
-    for(i = 0; i < ms; i++)
-        for(j = 0; j < 7200; j++);
-}
-
-void RGB_GPIO_Init(void)
-{
-    GPIO_InitTypeDef GPIO_InitStructure;
-    RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB, ENABLE);
-
-    GPIO_InitStructure.GPIO_Pin = LED_R_PIN | LED_G_PIN | LED_B_PIN;
-    GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
-    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
-    GPIO_Init(GPIOB, &GPIO_InitStructure);
-
-    // 全部熄灭（共阴，高电平灭）
-    GPIO_SetBits(GPIOB, LED_R_PIN | LED_G_PIN | LED_B_PIN);
-}
-
-// 共阴：0亮，1灭
-void SetRGB(uint8_t r, uint8_t g, uint8_t b)
-{
-    if(r) GPIO_ResetBits(LED_R_PORT, LED_R_PIN);
-    else  GPIO_SetBits(LED_R_PORT, LED_R_PIN);
-
-    if(g) GPIO_ResetBits(LED_G_PORT, LED_G_PIN);
-    else  GPIO_SetBits(LED_G_PORT, LED_G_PIN);
-
-    if(b) GPIO_ResetBits(LED_B_PORT, LED_B_PIN);
-    else  GPIO_SetBits(LED_B_PORT, LED_B_PIN);
-}
+#include "bsp_exti.h"
 
 int main(void)
 {
-    RGB_GPIO_Init();
-    while(1)
+    BSP_Init();                 /* 时基、RGB、蜂鸣器、按键中断初始化 */
+
+    while (1)
     {
-        SetRGB(1,0,0);  //红
-        Delay_ms(800);
-        SetRGB(0,1,0);  //绿
-        Delay_ms(800);
-        SetRGB(0,0,1);  //蓝
-        Delay_ms(800);
-        SetRGB(1,1,0);  //黄
-        Delay_ms(800);
-        SetRGB(1,0,1);  //紫
-        Delay_ms(800);
-        SetRGB(0,1,1);  //青
-        Delay_ms(800);
-        SetRGB(1,1,1);  //白
-        Delay_ms(800);
+        BSP_Loop();             /* 处理按键事件、刷新灯色 */
     }
 }
