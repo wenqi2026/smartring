@@ -49,6 +49,7 @@
 
 #define KEY_SCAN_MS         20U         /* 按键采样周期，单位 ms */
 #define CMD_GAP_MS          200U        /* 同一串数据的判定间隔，单位 ms */
+#define TX_BUF_SIZE         128U        /* 发送环形缓冲区大小 */
 #define RGB_STEP_MS         500U        /* 每种颜色停留时间，单位 ms */
 #define COLOR_NUM           7           /* 颜色个数：红绿蓝黄青紫白 */
 
@@ -93,6 +94,12 @@ static volatile uint8_t s_rx_flag = 0;  /* 1：有新字节待处理 */
 
 static uint8_t  s_cmd_lock = 0;        /* 1：同一串数据已响应过，后续字节只回显 */
 static uint16_t s_cmd_tick = 0;        /* 上一次收到字节的时刻 */
+
+static uint8_t  s_cmd_byte = 0;         /* 一串数据里的第一个字节 */
+
+static uint8_t  s_tx_buf[TX_BUF_SIZE];  /* 发送环形缓冲区 */
+static volatile uint16_t s_tx_head = 0; /* 下一个写入位置 */
+static volatile uint16_t s_tx_tail = 0; /* 下一个读出位置 */
 
 /*============================ 4. 底层配置 ============================*/
 
@@ -173,35 +180,55 @@ static void USART1_Config(void)
 
 /*============================ 5. 串口收发 ============================*/
 
-static void USART1_SendByte(uint8_t ch)
+/* 发送一个字节：放进环形缓冲区，由 TXE 中断逐个发走，不阻塞 */
+static void USART1_PutChar(uint8_t ch)
 {
-    while ((USART1->SR & USART_SR_TXE) == 0);
-    USART1->DR = ch;
+    uint16_t next = (uint16_t)((s_tx_head + 1U) % TX_BUF_SIZE);
+
+    if (next == s_tx_tail)
+    {
+        return;                                 /* 缓冲区满，丢弃，避免死等 */
+    }
+
+    s_tx_buf[s_tx_head] = ch;
+    s_tx_head = next;
+    USART1->CR1 |= USART_CR1_TXEIE;             /* 打开发送中断 */
 }
 
+/* 发送字符串：只往缓冲区里塞，不再阻塞等待 */
 static void USART1_SendString(const char *str)
 {
     while (*str != '\0')
     {
-        USART1_SendByte((uint8_t)(*str));
+        USART1_PutChar((uint8_t)(*str));
         str++;
     }
 }
 
-/* 串口接收中断：echo 回显 + 记录字节 */
+/* 串口中断：RXNE 时回显并记录，TXE 时把缓冲区里的字节逐个发走 */
 void USART1_IRQHandler(void)
 {
-    uint8_t ch;
-
     if (USART1->SR & USART_SR_RXNE)
     {
-        ch = (uint8_t)(USART1->DR & 0xFFU);     /* 读 DR 同时清 RXNE */
+        uint8_t ch = (uint8_t)(USART1->DR & 0xFFU);   /* 读 DR 同时清 RXNE */
 
-        while ((USART1->SR & USART_SR_TXE) == 0);
-        USART1->DR = ch;                        /* 原样回显，实现 echo */
+        USART1_PutChar(ch);                           /* 原样回显，实现 echo */
 
         s_rx_byte = ch;
         s_rx_flag = 1;
+    }
+
+    if ((USART1->CR1 & USART_CR1_TXEIE) && (USART1->SR & USART_SR_TXE))
+    {
+        if (s_tx_tail != s_tx_head)
+        {
+            USART1->DR = s_tx_buf[s_tx_tail];
+            s_tx_tail = (uint16_t)((s_tx_tail + 1U) % TX_BUF_SIZE);
+        }
+        else
+        {
+            USART1->CR1 &= (uint16_t)(~USART_CR1_TXEIE);  /* 发完关发送中断 */
+        }
     }
 }
 
@@ -323,43 +350,55 @@ static uint8_t Key_Scan(uint8_t index)
 
 /*============================ 8. 串口命令解析 ============================*/
 
+/* 收到字节先记下来：一串数据里只有第一个字节当命令，其余只回显 */
 static void Cmd_Process(void)
 {
-    uint8_t cmd;
-
     if (!s_rx_flag)
     {
         return;
     }
 
-    cmd = s_rx_byte;
     s_rx_flag = 0;
 
-    /* 200ms 内又收到字节，说明是同一串数据（例如发送 123），
-       只回显、不再重复执行命令，保证一次发送只响应一次 */
-    if (s_cmd_lock && ((uint16_t)(s_ms - s_cmd_tick) < CMD_GAP_MS))
-    {
-        s_cmd_tick = s_ms;
-        return;
-    }
-    s_cmd_lock = 0;
-
-    if ((cmd == '1') || (cmd == '2') || (cmd == 'h') || (cmd == 'H') || (cmd == '?'))
+    if (!s_cmd_lock)
     {
         s_cmd_lock = 1;
-        s_cmd_tick = s_ms;
+        s_cmd_byte = s_rx_byte;         /* 只记住这一串的第一个字节 */
     }
+
+    s_cmd_tick = s_ms;                  /* 每收到一个字节都刷新静默计时 */
+}
+
+/* 静默 200ms 之后才执行命令，保证一次发送只响应一次 */
+static void Cmd_Execute(void)
+{
+    uint8_t cmd;
+
+    if (!s_cmd_lock)
+    {
+        return;
+    }
+
+    if ((uint16_t)(s_ms - s_cmd_tick) < CMD_GAP_MS)
+    {
+        return;
+    }
+
+    s_cmd_lock = 0;
+    cmd = s_cmd_byte;
 
     switch (cmd)
     {
     case '1':
         Led_Toggle();
-        USART1_SendString(s_led_run ? "\r\nThe character 1 was received, so the RGB LED starts cycling through seven colors.\r\n" : "\r\nThe character 1 was received, so the RGB LED is turned off.\r\n");
+        USART1_SendString(s_led_run ? "\r\nThe character 1 was received, so the RGB LED starts cycling through seven colors.\r\n"
+                                    : "\r\nThe character 1 was received, so the RGB LED is turned off.\r\n");
         break;
 
     case '2':
         Beep_Toggle();
-        USART1_SendString(s_beep_on ? "\r\nThe character 2 was received, so the buzzer starts sounding continuously.\r\n" : "\r\nThe character 2 was received, so the buzzer has stopped.\r\n");
+        USART1_SendString(s_beep_on ? "\r\nThe character 2 was received, so the buzzer starts sounding continuously.\r\n"
+                                    : "\r\nThe character 2 was received, so the buzzer has stopped.\r\n");
         break;
 
     case 'h':
@@ -397,16 +436,20 @@ void BSP_USART_Loop(void)
         if (Key_Scan(0U))
         {
             Led_Toggle();
-            USART1_SendString(s_led_run ? "\r\nK1 has been pressed, so the RGB LED starts cycling through red, green, blue, yellow, cyan, purple and white.\r\n" : "\r\nK1 has been pressed again, so the RGB LED is turned off.\r\n");
+            USART1_SendString(s_led_run ? "\r\nK1 has been pressed, so the RGB LED starts cycling through red, green, blue, yellow, cyan, purple and white.\r\n"
+                                        : "\r\nK1 has been pressed again, so the RGB LED is turned off.\r\n");
         }
 
         if (Key_Scan(1U))
         {
             Beep_Toggle();
-            USART1_SendString(s_beep_on ? "\r\nK2 has been pressed, so the buzzer starts sounding continuously.\r\n" : "\r\nK2 has been pressed again, so the buzzer has stopped.\r\n");
+            USART1_SendString(s_beep_on ? "\r\nK2 has been pressed, so the buzzer starts sounding continuously.\r\n"
+                                        : "\r\nK2 has been pressed again, so the buzzer has stopped.\r\n");
         }
     }
 
     Led_Process();
     Cmd_Process();
+    Cmd_Execute();
 }
+
