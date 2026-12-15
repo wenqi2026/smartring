@@ -1,7 +1,7 @@
 /**
  ******************************************************************************
  * @file    main.c
- * @brief   野火「指南者」STM32F103VET6 -- SysTick 精准 500ms + 串口 char 命令控制
+ * @brief   野火「指南者」STM32F103VET6 - SysTick 精准 500ms + 串口 char 命令控制
  *
  * 硬件连接（依据野火官方原理图/文档）：
  *   RGB 红灯 R  -> PB5   低电平点亮，高电平熄灭
@@ -15,8 +15,8 @@
  *   '3'  蜂鸣器响              '4'  蜂鸣器停
  *   其他字符：灯与蜂鸣器都不做任何动作，保持原状态
  *
- * SysTick：配置为 1ms 一次计数，关闭中断，采用查询 COUNTFLAG 的方式
- *          实现精准延时；主循环中的 Delay_500ms() 即为 SysTick 精准 500ms 节拍。
+ * 时基：SysTick 配置为 1ms 计数，主循环 Delay_500ms() 为精准 500ms 节拍；
+ *       串口接收走 RXNE 中断，收到字符先存入变量，主循环统一解析，不丢字节。
  ******************************************************************************
  */
 
@@ -32,12 +32,6 @@
 #define BUZZER_PORT     GPIOA
 #define BUZZER_PIN      GPIO_Pin_8
 
-/* 物理电平（低电平点亮 / 高电平响） */
-#define RGB_LEVEL_ON    0
-#define RGB_LEVEL_OFF   1
-#define BUZZER_LEVEL_ON 1
-#define BUZZER_LEVEL_OFF 0
-
 /* 逻辑开关状态（传给控制函数） */
 #define RGB_ON          1
 #define RGB_OFF         0
@@ -45,6 +39,10 @@
 #define BUZZER_OFF      0
 
 #define RGB_ALL_PINS    (RGB_R_PIN | RGB_G_PIN | RGB_B_PIN)
+
+/* ---------------- 串口接收变量（中断与主循环共享） ---------------- */
+volatile char    g_rx_cmd  = 0;     /* 最近收到的字符 */
+volatile uint8_t g_rx_flag = 0;     /* 1 = 有新字符待解析 */
 
 /* ---------------- SysTick 精准时钟 ---------------- */
 
@@ -56,8 +54,7 @@ static void SysTick_Init(void)
 {
     /* 72MHz / 1000 = 72000 -> 1ms 重载值 */
     SysTick_Config(SystemCoreClock / 1000);
-    /* 不使用中断，纯查询 COUNTFLAG，避免与 stm32f10x_it.c 中的
-       SysTick_Handler 冲突（无需修改中断文件） */
+    /* 不使用 SysTick 中断，纯查询 COUNTFLAG */
     SysTick->CTRL &= ~SysTick_CTRL_TICKINT_Msk;
 }
 
@@ -108,12 +105,13 @@ static void Buzzer_GPIO_Init(void)
     GPIO_ResetBits(BUZZER_PORT, BUZZER_PIN);
 }
 
-/* ---------------- USART1 初始化 ---------------- */
+/* ---------------- USART1 初始化（中断接收） ---------------- */
 
 static void USART1_Init(uint32_t baud)
 {
     GPIO_InitTypeDef  GPIO_InitStructure;
     USART_InitTypeDef USART_InitStructure;
+    NVIC_InitTypeDef  NVIC_InitStructure;
 
     RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA |
                            RCC_APB2Periph_USART1 |
@@ -132,12 +130,20 @@ static void USART1_Init(uint32_t baud)
 
     USART_InitStructure.USART_BaudRate            = baud;
     USART_InitStructure.USART_WordLength          = USART_WordLength_8b;
-    USART_InitStructure.USART_StopBits           = USART_StopBits_1;
-    USART_InitStructure.USART_Parity            = USART_Parity_No;
+    USART_InitStructure.USART_StopBits            = USART_StopBits_1;
+    USART_InitStructure.USART_Parity              = USART_Parity_No;
     USART_InitStructure.USART_HardwareFlowControl = USART_HardwareFlowControl_None;
     USART_InitStructure.USART_Mode               = USART_Mode_Rx | USART_Mode_Tx;
     USART_Init(USART1, &USART_InitStructure);
 
+    /* 接收中断配置 */
+    NVIC_InitStructure.NVIC_IRQChannel                   = USART1_IRQn;
+    NVIC_InitStructure.NVIC_IRQChannelPreemptionPriority = 1;
+    NVIC_InitStructure.NVIC_IRQChannelSubPriority        = 0;
+    NVIC_InitStructure.NVIC_IRQChannelCmd                = ENABLE;
+    NVIC_Init(&NVIC_InitStructure);
+
+    USART_ITConfig(USART1, USART_IT_RXNE, ENABLE);
     USART_Cmd(USART1, ENABLE);
 }
 
@@ -159,7 +165,7 @@ static void USART1_SendStr(const char *str)
 
 /* ---------------- 控制函数 ---------------- */
 
-/** @brief RGB 三色灯统一开/关；如需只亮某一种颜色，把对应引脚单独操作即可 */
+/** @brief RGB 三色灯统一开/关 */
 static void RGB_Set(uint8_t on)
 {
     if (on)
@@ -218,6 +224,24 @@ static void Command_Process(char cmd)
     }
 }
 
+/* ---------------- USART1 中断服务函数 ---------------- */
+
+void USART1_IRQHandler(void)
+{
+    if (USART_GetITStatus(USART1, USART_IT_RXNE) != RESET)
+    {
+        g_rx_cmd  = (char)USART_ReceiveData(USART1);
+        g_rx_flag = 1;
+    }
+
+    /* 清除溢出错误 ORE：先读 SR 再读 DR */
+    if (USART_GetFlagStatus(USART1, USART_FLAG_ORE) != RESET)
+    {
+        (void)USART1->SR;
+        (void)USART1->DR;
+    }
+}
+
 /* ---------------- 主函数 ---------------- */
 
 int main(void)
@@ -231,11 +255,11 @@ int main(void)
 
     while (1)
     {
-        /* 查询方式接收串口字符（char 型） */
-        if (USART_GetFlagStatus(USART1, USART_FLAG_RXNE) != RESET)
+        /* 中断收到新字符后，在主循环统一解析（char 型） */
+        if (g_rx_flag)
         {
-            char cmd = (char)USART_ReceiveData(USART1);
-            Command_Process(cmd);
+            g_rx_flag = 0;
+            Command_Process(g_rx_cmd);
         }
 
         /* SysTick 精准 500ms 时钟节拍 */
