@@ -27,6 +27,7 @@
 #include "stm32f10x_it.h"
 
 extern void TimingDelay_Decrement(void);
+extern volatile uint32_t g_tick_ms;
 
 /** @addtogroup STM32F10x_StdPeriph_Template
   * @{
@@ -138,7 +139,7 @@ void PendSV_Handler(void)
   */
 void SysTick_Handler(void)
 {
-  /* 本工程时基由 TIM2 1ms 中断提供，SysTick 不使用 */
+  g_tick_ms++;   /* SysTick 1ms 中断累加系统毫秒计数 */
 }
 
 
