@@ -27,7 +27,6 @@
 #include "stm32f10x_it.h"
 
 extern void TimingDelay_Decrement(void);
-extern volatile uint32_t g_tick_ms;
 
 /** @addtogroup STM32F10x_StdPeriph_Template
   * @{
@@ -105,14 +104,7 @@ void UsageFault_Handler(void)
   }
 }
 
-/**
-  * @brief  This function handles SVCall exception.
-  * @param  None
-  * @retval None
-  */
-void SVC_Handler(void)
-{
-}
+/* SVC_Handler 由 FreeRTOS 端口 port.c 提供 */
 
 /**
   * @brief  This function handles Debug Monitor exception.
@@ -123,24 +115,14 @@ void DebugMon_Handler(void)
 {
 }
 
-/**
-  * @brief  This function handles PendSVC exception.
-  * @param  None
-  * @retval None
-  */
-void PendSV_Handler(void)
-{
-}
+/* PendSV_Handler 由 FreeRTOS 端口 port.c 提供 */
 
 /**
   * @brief  This function handles SysTick Handler.
   * @param  None
   * @retval None
   */
-void SysTick_Handler(void)
-{
-  g_tick_ms++;   /* SysTick 1ms 中断累加系统毫秒计数 */
-}
+/* SysTick_Handler 由 FreeRTOS 端口 port.c 提供，此处不再定义 */
 
 
 /******************************************************************************/
