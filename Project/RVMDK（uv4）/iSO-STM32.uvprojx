@@ -361,7 +361,7 @@
               <MiscControls />
               <Define>STM32F10X_HD, USE_STDPERIPH_DRIVER</Define>
               <Undefine />
-              <IncludePath>..\..\Libraries\CMSIS;..\..\User;..\..\Libraries\FWlib\inc;..\..\FreeRTOS\Source\include;..\..\FreeRTOS\Source\portable\RVDS\ARM_CM3</IncludePath>
+              <IncludePath>..\..\Libraries\CMSIS;..\..\User;..\..\Libraries\FWlib\inc;..\..\FreeRTOS\Source\include;..\..\FreeRTOS\Source\portable\RVDS\ARM_CM3;..\..\STemWin\inc;..\..\STemWin\Config;..\..\User\lcd</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -469,6 +469,11 @@
               <FileType>1</FileType>
               <FilePath>..\..\Libraries\FWlib\src\stm32f10x_exti.c</FilePath>
             </File>
+            <File>
+              <FileName>stm32f10x_fsmc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\Libraries\FWlib\src\stm32f10x_fsmc.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -515,6 +520,11 @@
               <FilePath>..\..\User\bsp_dht11.c</FilePath>
             </File>
             <File>
+              <FileName>bsp_ili9341_lcd.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\User\lcd\bsp_ili9341_lcd.c</FilePath>
+            </File>
+            <File>
               <FileName>stm32f10x_it.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\User\stm32f10x_it.c</FilePath>
@@ -533,6 +543,36 @@
               <FileName>stm32f10x_it.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\..\User\stm32f10x_it.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>STemWin</GroupName>
+          <Files>
+            <File>
+              <FileName>LCDConf_FlexColor.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\STemWin\Config\LCDConf_FlexColor.c</FilePath>
+            </File>
+            <File>
+              <FileName>GUIConf.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\STemWin\Config\GUIConf.c</FilePath>
+            </File>
+            <File>
+              <FileName>GUI_X_FreeRTOS.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\STemWin\OS\GUI_X_FreeRTOS.c</FilePath>
+            </File>
+            <File>
+              <FileName>GUI_X_Touch_Analog.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\STemWin\Config\GUI_X_Touch_Analog.c</FilePath>
+            </File>
+            <File>
+              <FileName>STemWin532_CM3_OS_Keil.lib</FileName>
+              <FileType>4</FileType>
+              <FilePath>..\..\STemWin\Lib\STemWin532_CM3_OS_Keil.lib</FilePath>
             </File>
           </Files>
         </Group>

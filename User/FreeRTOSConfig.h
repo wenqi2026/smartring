@@ -3,7 +3,7 @@
 
 #include "stm32f10x.h"
 
-/* »ù´¡ÅäÖÃ */
+/* ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ */
 #define configUSE_PREEMPTION                    1
 #define configUSE_IDLE_HOOK                     0
 #define configUSE_TICK_HOOK                     0
@@ -11,7 +11,7 @@
 #define configTICK_RATE_HZ                      (1000U)
 #define configMAX_PRIORITIES                    (5U)
 #define configMINIMAL_STACK_SIZE                (128U)
-#define configTOTAL_HEAP_SIZE                   (10 * 1024U)
+#define configTOTAL_HEAP_SIZE                   (14 * 1024U)
 #define configMAX_TASK_NAME_LEN                  (16U)
 #define configUSE_16_BIT_TICKS                   0
 #define configIDLE_SHOULD_YIELD                  1
@@ -25,23 +25,23 @@
 #define configSUPPORT_STATIC_ALLOCATION          0
 #define configSUPPORT_DYNAMIC_ALLOCATION         1
 
-/* ÖÐ¶ÏÓÅÏÈ¼¶£¨Cortex-M3£¬ÊýÖµÔ½´óÓÅÏÈ¼¶Ô½µÍ£»»ã±àÁ¢¼´Êý²»ÄÜ´ø U ºó×º£© */
+/* ï¿½Ð¶ï¿½ï¿½ï¿½ï¿½È¼ï¿½ï¿½ï¿½Cortex-M3ï¿½ï¿½ï¿½ï¿½ÖµÔ½ï¿½ï¿½ï¿½ï¿½ï¿½È¼ï¿½Ô½ï¿½Í£ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ü´ï¿½ U ï¿½ï¿½×ºï¿½ï¿½ */
 #define configKERNEL_INTERRUPT_PRIORITY          255
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY     5
 
-/* Æô¶¯ÎÄ¼þÖÐ¶ÏÏòÁ¿Ãû -> FreeRTOS ¶Ë¿Úº¯ÊýÓ³Éä */
+/* ï¿½ï¿½ï¿½ï¿½ï¿½Ä¼ï¿½ï¿½Ð¶ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ -> FreeRTOS ï¿½Ë¿Úºï¿½ï¿½ï¿½Ó³ï¿½ï¿½ */
 #define vPortSVCHandler      SVC_Handler
 #define xPortPendSVHandler   PendSV_Handler
 #define xPortSysTickHandler  SysTick_Handler
 
-/* ¿ÉÑ¡ API */
+/* ï¿½ï¿½Ñ¡ API */
 #define INCLUDE_vTaskDelay                    1
 #define INCLUDE_vTaskSuspend                  1
 #define INCLUDE_xTaskGetSchedulerState        1
 #define INCLUDE_xTaskGetCurrentTaskHandle     1
 #define INCLUDE_uxTaskGetStackHighWaterMark  0
 
-/* ¶ÏÑÔ */
+/* ï¿½ï¿½ï¿½ï¿½ */
 #define configASSERT(x)                       if ((x) == 0) { taskDISABLE_INTERRUPTS(); for (;;); }
 
 #endif /* FREERTOS_CONFIG_H */

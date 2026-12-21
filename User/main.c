@@ -1,45 +1,66 @@
 /**
  ******************************************************************************
  * @file    main.c
- * @brief   FreeRTOS ÎåÈÎÎñÑÝÊ¾£¨Ò°»ðÖ¸ÄÏÕß STM32F103VET6, 72MHz£©
+ * @brief   FreeRTOS + STemWin on STM32F103VET6 (72MHz)
  *
- * ÈÎÎñ»®·Ö£º
- *   Task1 Task_CmdRx  ÓÅÏÈ¼¶ 4  ´®¿ÚÃüÁî½ÓÊÕ½âÎö£¨1/2/3/4£©
- *   Task2 Task_RGB    ÓÅÏÈ¼¶ 3  RGB µÆ×´Ì¬Ë¢ÐÂ£¨PB5/PB0/PB1£¬µÍµçÆ½ÁÁ£©
- *   Task3 Task_Beep   ÓÅÏÈ¼¶ 3  ·äÃùÆ÷×´Ì¬Ë¢ÐÂ£¨PA8£¬¸ßµçÆ½Ïì£©
- *   Task4 Task_DHT    ÓÅÏÈ¼¶ 2  DHT11 ÎÂÊª¶È²É¼¯ÉÏ±¨£¨PE6£¬2 ÃëÒ»´Î£©
- *   Task5 Task_Heart   ÓÅÏÈ¼¶ 1  ÐÄÌøÌáÊ¾£¨1 ÃëÒ»´Î£©
+ *  Tasks:
+ *   Task_CmdRx  prio 4  USART1 char command: 1 RGB ON / 2 RGB OFF /
+ *                        3 Buzzer ON / 4 Buzzer OFF, other chars no action
+ *   Task_Key    prio 4  K1 (PA0) scan, one event per press -> change LCD color
+ *   Task_RGB    prio 3  RGB refresh (PB5/PB0/PB1, active low)
+ *   Task_Beep   prio 3   Buzzer refresh (PA8, high active)
+ *   Task_GUI    prio 3   STemWin: show temp/humi/uptime, background color
+ *   Task_DHT    prio 2   DHT11 (PE6) sample every 2 s, print over USART1
+ *   Task_Heart  prio 1   heartbeat indicator
  *
- * ´®¿ÚÃüÁî£º'1' RGB ON  '2' RGB OFF  '3' Buzzer ON  '4' Buzzer OFF
- *           ÆäËû×Ö·û²»¶¯×÷¡£USART1 115200-8-N-1¡£
+ *  USART1: 115200-8-N-1
  ******************************************************************************
  */
 
 #include "stm32f10x.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "GUI.h"
 #include "bsp_dht11.h"
+#include "bsp_ili9341_lcd_emwin.h"
+#include <stdio.h>
 
-/* ---------------- Òý½Å¶¨Òå ---------------- */
+/* ------------------------- hardware definitions ------------------------- */
 #define RGB_PORT        GPIOB
 #define RGB_ALL_PINS    (GPIO_Pin_5 | GPIO_Pin_0 | GPIO_Pin_1)
 #define BEEP_PORT       GPIOA
 #define BEEP_PIN        GPIO_Pin_8
+#define KEY_PORT        GPIOA
+#define KEY_PIN         GPIO_Pin_0
 
-/* ---------------- ÈÎÎñ¾ä±ú ---------------- */
+/* ------------------------- task handles ------------------------- */
 static TaskHandle_t hCmdRx;
+static TaskHandle_t hKey;
 static TaskHandle_t hRGB;
 static TaskHandle_t hBeep;
+static TaskHandle_t hGUI;
 static TaskHandle_t hDHT;
 static TaskHandle_t hHeart;
 
-/* ---------------- ¹²Ïí×´Ì¬ ---------------- */
-volatile uint8_t g_rgb_on  = 0;
-volatile uint8_t g_beep_on = 0;
+/* ------------------------- shared state ------------------------- */
+volatile uint8_t g_rgb_on   = 0;
+volatile uint8_t g_beep_on  = 0;
 volatile char    g_rx_cmd   = 0;
 volatile uint8_t g_rx_flag  = 0;
 
-/* ---------------- GPIO ³õÊ¼»¯ ---------------- */
+volatile uint8_t g_temp = 0;
+volatile uint8_t g_humi = 0;
+
+volatile uint8_t g_bg_index = 0;
+volatile uint8_t g_k1_event = 0;
+
+/* LCD background color palette, cycled by K1 */
+static const GUI_COLOR g_bg_colors[] = {
+    GUI_BLUE, GUI_GREEN, GUI_RED, GUI_YELLOW, GUI_CYAN, GUI_MAGENTA
+};
+#define BG_COLOR_NUM  (sizeof(g_bg_colors) / sizeof(g_bg_colors[0]))
+
+/* ------------------------- GPIO init ------------------------- */
 
 static void RGB_GPIO_Init(void)
 {
@@ -65,13 +86,23 @@ static void Buzzer_GPIO_Init(void)
     GPIO_ResetBits(BEEP_PORT, BEEP_PIN);
 }
 
-/* ---------------- USART1£¨ÖÐ¶Ï½ÓÊÕ£¬×èÈû·¢ËÍ£© ---------------- */
+static void Key_GPIO_Init(void)
+{
+    GPIO_InitTypeDef GPIO_InitStructure;
+
+    RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA, ENABLE);
+    GPIO_InitStructure.GPIO_Pin  = KEY_PIN;
+    GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IPU;
+    GPIO_Init(KEY_PORT, &GPIO_InitStructure);
+}
+
+/* ------------------------- USART1 ------------------------- */
 
 static void USART1_Init(uint32_t baud)
 {
     GPIO_InitTypeDef  GPIO_InitStructure;
     USART_InitTypeDef USART_InitStructure;
-    NVIC_InitTypeDef NVIC_InitStructure;
+    NVIC_InitTypeDef  NVIC_InitStructure;
 
     RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA |
                            RCC_APB2Periph_USART1 |
@@ -87,11 +118,11 @@ static void USART1_Init(uint32_t baud)
     GPIO_Init(GPIOA, &GPIO_InitStructure);
 
     USART_InitStructure.USART_BaudRate            = baud;
-    USART_InitStructure.USART_WordLength          = USART_WordLength_8b;
-    USART_InitStructure.USART_StopBits            = USART_StopBits_1;
-    USART_InitStructure.USART_Parity              = USART_Parity_No;
-    USART_InitStructure.USART_HardwareFlowControl = USART_HardwareFlowControl_None;
-    USART_InitStructure.USART_Mode               = USART_Mode_Rx | USART_Mode_Tx;
+    USART_InitStructure.USART_WordLength           = USART_WordLength_8b;
+    USART_InitStructure.USART_StopBits             = USART_StopBits_1;
+    USART_InitStructure.USART_Parity               = USART_Parity_No;
+    USART_InitStructure.USART_HardwareFlowControl  = USART_HardwareFlowControl_None;
+    USART_InitStructure.USART_Mode                = USART_Mode_Rx | USART_Mode_Tx;
     USART_Init(USART1, &USART_InitStructure);
 
     NVIC_InitStructure.NVIC_IRQChannel                   = USART1_IRQn;
@@ -106,9 +137,7 @@ static void USART1_Init(uint32_t baud)
 
 static void USART1_SendByte(uint8_t data)
 {
-    while (USART_GetFlagStatus(USART1, USART_FLAG_TXE) == RESET)
-    {
-    }
+    while (USART_GetFlagStatus(USART1, USART_FLAG_TXE) == RESET) {}
     USART_SendData(USART1, data);
 }
 
@@ -129,7 +158,7 @@ static void USART1_SendU8(uint8_t n)
     USART1_SendByte((uint8_t)('0' + n % 10));
 }
 
-/* ---------------- ÈÎÎñ 1£º´®¿ÚÃüÁî½ÓÊÕ ---------------- */
+/* ------------------------- Task 1: command receive ------------------------- */
 
 static void Task_CmdRx(void *arg)
 {
@@ -166,7 +195,31 @@ static void Task_CmdRx(void *arg)
     }
 }
 
-/* ---------------- ÈÎÎñ 2£ºRGB µÆË¢ÐÂ ---------------- */
+/* ------------------------- Task 2: K1 scan ------------------------- */
+
+static void Task_Key(void *arg)
+{
+    (void)arg;
+
+    for (;;)
+    {
+        if (GPIO_ReadInputDataBit(KEY_PORT, KEY_PIN) == 0)
+        {
+            vTaskDelay(pdMS_TO_TICKS(20));              /* debounce */
+            if (GPIO_ReadInputDataBit(KEY_PORT, KEY_PIN) == 0)
+            {
+                g_k1_event = 1;
+                while (GPIO_ReadInputDataBit(KEY_PORT, KEY_PIN) == 0)
+                {
+                    vTaskDelay(pdMS_TO_TICKS(10));
+                }
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
+/* ------------------------- Task 3: RGB refresh ------------------------- */
 
 static void Task_RGB(void *arg)
 {
@@ -186,7 +239,7 @@ static void Task_RGB(void *arg)
     }
 }
 
-/* ---------------- ÈÎÎñ 3£º·äÃùÆ÷Ë¢ÐÂ ---------------- */
+/* ------------------------- Task 4: buzzer refresh ------------------------- */
 
 static void Task_Beep(void *arg)
 {
@@ -206,7 +259,70 @@ static void Task_Beep(void *arg)
     }
 }
 
-/* ---------------- ÈÎÎñ 4£ºDHT11 ÎÂÊª¶È²É¼¯ ---------------- */
+/* ------------------------- Task 5: STemWin display ------------------------- */
+
+static void Task_GUI(void *arg)
+{
+    uint32_t sec, hh, mm, ss;
+    char buf[24];
+    char idbuf[20];
+    uint32_t loop_cnt = 0;
+    (void)arg;
+
+    USART1_SendStr("GUI: init start\r\n");
+    /* STemWin åº“ GUI_Init å†…éƒ¨æœ‰ CRC å¤–è®¾è‡ªæ£€(å†™0xf407a5c2ã€è¯»å›žé¡»ä¸º0xb5e8b5cd)ï¼Œ
+       å¿…é¡»å…ˆä½¿èƒ½ CRC æ—¶é’Ÿï¼›å¦åˆ™ CRC->DR è¯»å›ž 0ï¼Œè‡ªæ£€å¤±è´¥ä¼šåœ¨åº“å†…æ­»å¾ªçŽ¯ */
+    RCC_AHBPeriphClockCmd(RCC_AHBPeriph_CRC, ENABLE);
+    GUI_Init();
+    USART1_SendStr("GUI: init ok\r\n");
+    sprintf(idbuf, "LCD ID: %04X\r\n", (unsigned)lcdid);
+    USART1_SendStr(idbuf);
+
+    for (;;)
+    {
+        if (g_k1_event)
+        {
+            g_k1_event = 0;
+            g_bg_index = (g_bg_index + 1) % BG_COLOR_NUM;
+        }
+
+        GUI_SetBkColor(g_bg_colors[g_bg_index]);
+        GUI_Clear();
+
+        GUI_SetColor(GUI_WHITE);
+        GUI_SetFont(GUI_FONT_24B_1);
+        GUI_DispStringAt("FreeRTOS + STemWin", 10, 10);
+
+        GUI_SetFont(GUI_FONT_16_1);
+
+        GUI_DispStringAt("Temp: ", 20, 60);
+        GUI_DispChar((char)('0' + g_temp / 10));
+        GUI_DispChar((char)('0' + g_temp % 10));
+        GUI_DispString(" C");
+
+        GUI_DispStringAt("Humi: ", 20, 90);
+        GUI_DispChar((char)('0' + g_humi / 10));
+        GUI_DispChar((char)('0' + g_humi % 10));
+        GUI_DispString(" %RH");
+
+        sec = xTaskGetTickCount() / configTICK_RATE_HZ;
+        hh  = sec / 3600;
+        mm  = (sec % 3600) / 60;
+        ss  = sec % 60;
+        sprintf(buf, "%02lu:%02lu:%02lu", hh, mm, ss);
+        GUI_DispStringAt("Uptime: ", 20, 120);
+        GUI_DispString(buf);
+
+        if ((loop_cnt++ % 5) == 0)
+        {
+            USART1_SendStr("GUI loop alive\r\n");
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(200));
+    }
+}
+
+/* ------------------------- Task 6: DHT11 sample ------------------------- */
 
 static void Task_DHT(void *arg)
 {
@@ -218,6 +334,8 @@ static void Task_DHT(void *arg)
     {
         if (DHT11_ReadData(&humi, &temp))
         {
+            g_temp = temp;
+            g_humi = humi;
             USART1_SendStr("Temp: ");
             USART1_SendU8(temp);
             USART1_SendStr(" C   Hum: ");
@@ -232,7 +350,7 @@ static void Task_DHT(void *arg)
     }
 }
 
-/* ---------------- ÈÎÎñ 5£ºÐÄÌøÌáÊ¾ ---------------- */
+/* ------------------------- Task 7: heartbeat ------------------------- */
 
 static void Task_Heart(void *arg)
 {
@@ -245,7 +363,7 @@ static void Task_Heart(void *arg)
     }
 }
 
-/* ---------------- USART1 ÖÐ¶Ï ---------------- */
+/* ------------------------- USART1 IRQ ------------------------- */
 
 void USART1_IRQHandler(void)
 {
@@ -261,22 +379,26 @@ void USART1_IRQHandler(void)
     }
 }
 
-/* ---------------- Ö÷º¯Êý ---------------- */
+/* ------------------------- main ------------------------- */
 
 int main(void)
 {
     RGB_GPIO_Init();
     Buzzer_GPIO_Init();
+    Key_GPIO_Init();
+    LCD_Backlight_On();          /* light LCD backlight early (PD12 active low) */
     USART1_Init(115200);
     DHT11_Init();
 
-    USART1_SendStr("FreeRTOS: 5 tasks running\r\n");
+    USART1_SendStr("FreeRTOS: 7 tasks running\r\n");
 
     xTaskCreate(Task_CmdRx, "Cmd",  128, NULL, 4, &hCmdRx);
+    xTaskCreate(Task_Key,   "Key",  128, NULL, 4, &hKey);
     xTaskCreate(Task_RGB,   "RGB",  128, NULL, 3, &hRGB);
-    xTaskCreate(Task_Beep,  "Beep", 128, NULL, 3, &hBeep);
-    xTaskCreate(Task_DHT,   "DHT",  128, NULL, 2, &hDHT);
-    xTaskCreate(Task_Heart, "Heart",128, NULL, 1, &hHeart);
+    xTaskCreate(Task_Beep,   "Beep", 128, NULL, 3, &hBeep);
+    xTaskCreate(Task_GUI,    "GUI",  512, NULL, 3, &hGUI);
+    xTaskCreate(Task_DHT,    "DHT",  128, NULL, 2, &hDHT);
+    xTaskCreate(Task_Heart,  "Heart",128, NULL, 1, &hHeart);
 
     vTaskStartScheduler();
 

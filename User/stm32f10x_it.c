@@ -59,7 +59,13 @@ void NMI_Handler(void)
   */
 void HardFault_Handler(void)
 {
-  /* Go to infinite loop when Hard Fault exception occurs */
+  /* è°ƒè¯•ï¼šHardFault æ—¶é€šè¿‡ USART1 æ‰“å°ï¼ˆUSART1 å·²åœ¨ main ä¸­åˆå§‹åŒ–ï¼‰ */
+  const char *p = "\r\n!!! HARDFAULT !!!\r\n";
+  while (*p != '\0')
+  {
+    while ((USART1->SR & USART_SR_TXE) == 0) {}
+    USART1->DR = (uint8_t)(*p++);
+  }
   while (1)
   {
   }
@@ -104,7 +110,7 @@ void UsageFault_Handler(void)
   }
 }
 
-/* SVC_Handler ÓÉ FreeRTOS ¶Ë¿Ú port.c Ìá¹© */
+/* SVC_Handler ï¿½ï¿½ FreeRTOS ï¿½Ë¿ï¿½ port.c ï¿½á¹© */
 
 /**
   * @brief  This function handles Debug Monitor exception.
@@ -115,14 +121,14 @@ void DebugMon_Handler(void)
 {
 }
 
-/* PendSV_Handler ÓÉ FreeRTOS ¶Ë¿Ú port.c Ìá¹© */
+/* PendSV_Handler ï¿½ï¿½ FreeRTOS ï¿½Ë¿ï¿½ port.c ï¿½á¹© */
 
 /**
   * @brief  This function handles SysTick Handler.
   * @param  None
   * @retval None
   */
-/* SysTick_Handler ÓÉ FreeRTOS ¶Ë¿Ú port.c Ìá¹©£¬´Ë´¦²»ÔÙ¶¨Òå */
+/* SysTick_Handler ï¿½ï¿½ FreeRTOS ï¿½Ë¿ï¿½ port.c ï¿½á¹©ï¿½ï¿½ï¿½Ë´ï¿½ï¿½ï¿½ï¿½Ù¶ï¿½ï¿½ï¿½ */
 
 
 /******************************************************************************/
