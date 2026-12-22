@@ -116,6 +116,21 @@ uint16_t ILI9341_ReadID(void)
     return id;
 }
 
+uint8_t ILI9341_ReadReg(uint8_t reg)
+{
+    uint8_t v;
+    LCD_WriteReg(reg);
+    (void)macFSMC_ILI9341_RAM;                 /* dummy read */
+    v = (uint8_t)(macFSMC_ILI9341_RAM & 0xFF);
+    return v;
+}
+
+void ILI9341_WriteReg(uint8_t reg, uint8_t val)
+{
+    LCD_WriteReg(reg);
+    LCD_WriteData(val);
+}
+
 /* ------------------------------- backlight ----------------------------- */
 
 /* LCD_BL = PD12, active LOW. Drive low to turn the backlight on. */
@@ -137,12 +152,16 @@ void LCD_Backlight_On(void)
 
 void ILI9341_Init(void)
 {
+    LCD_DBG_SendStr("ILI: gpio in\r\n");
     LCD_FSMC_GPIO_Init();
+    LCD_DBG_SendStr("ILI: fsmc in\r\n");
     LCD_FSMC_Init();
+    LCD_DBG_SendStr("ILI: reset\r\n");
 
     /* Hardware reset */
     GPIO_ResetBits(GPIOE, GPIO_Pin_1);
     DHT11_Delay_ms(10);
+    LCD_DBG_SendStr("ILI: reset done\r\n");
     GPIO_SetBits(GPIOE, GPIO_Pin_1);
     DHT11_Delay_ms(10);
 
@@ -178,7 +197,7 @@ void ILI9341_Init(void)
     LCD_WriteData(0x00);
 
     LCD_WriteReg(0x36);
-    LCD_WriteData(0x48);
+    LCD_WriteData(0x40);   /* MX=1, MY=0, BGR=0: 修正左右镜像，RGB 颜色正常（蓝色不再变红） */
 
     LCD_WriteReg(0x3A);
     LCD_WriteData(0x55);

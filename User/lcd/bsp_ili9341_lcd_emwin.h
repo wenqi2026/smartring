@@ -24,6 +24,8 @@ extern uint16_t lcdid;
 
 void     ILI9341_Init(void);
 uint16_t ILI9341_ReadID(void);
+uint8_t  ILI9341_ReadReg(uint8_t reg);
+void     ILI9341_WriteReg(uint8_t reg, uint8_t val);
 void     LCD_Backlight_On(void);   /* PD12 active-low: drive low to light BL */
 
 #endif /* __BSP_ILI9341_LCD_EMWIN_H */

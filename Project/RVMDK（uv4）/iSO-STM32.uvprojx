@@ -525,6 +525,26 @@
               <FilePath>..\..\User\lcd\bsp_ili9341_lcd.c</FilePath>
             </File>
             <File>
+              <FileName>bsp_touch.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\User\lcd\bsp_touch.c</FilePath>
+            </File>
+            <File>
+              <FileName>bsp_mpu6050.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\User\bsp_mpu6050.c</FilePath>
+            </File>
+            <File>
+              <FileName>bsp_font_cn.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\User\bsp_font_cn.c</FilePath>
+            </File>
+            <File>
+              <FileName>bsp_photo.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\User\bsp_photo.c</FilePath>
+            </File>
+            <File>
               <FileName>stm32f10x_it.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\User\stm32f10x_it.c</FilePath>

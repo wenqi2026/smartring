@@ -3,9 +3,11 @@
 
 #include "stm32f10x.h"
 
-/* DHT11 Êý¾ÝÒý½Å£ºPE6£¨Ô­ÀíÍ¼ DHT11/DS18B20 ½Ó¿Ú U16£© */
+/* DHT11 ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Å£ï¿½PE6ï¿½ï¿½Ô­ï¿½ï¿½Í¼ DHT11/DS18B20 ï¿½Ó¿ï¿½ U16ï¿½ï¿½ */
 #define DHT11_PORT      GPIOE
 #define DHT11_PIN       GPIO_Pin_6
+
+extern volatile uint8_t g_dht_err;
 
 uint8_t DHT11_Init(void);
 uint8_t DHT11_ReadData(uint8_t *humi, uint8_t *temp);

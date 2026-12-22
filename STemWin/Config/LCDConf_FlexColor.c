@@ -202,7 +202,7 @@ void LCD_X_Config(void) {
   //
   Config.FirstCOM = 0;                                          //modify by fire
   Config.FirstSEG = 0;                                          //modify by fire  
-	Config.Orientation = GUI_MIRROR_Y|GUI_MIRROR_X;								//modify by fire ����
+	Config.Orientation = 0;										//modify by fire ����
 //  Config.Orientation = GUI_SWAP_XY | GUI_MIRROR_Y;					    //modify by fire ����		
   Config.NumDummyReads = 2;                                     //modify by fire ��ȡ�ĵڶ������ݲ�����ʵ����
 
@@ -224,8 +224,8 @@ void LCD_X_Config(void) {
               (GUI_SWAP_XY  * LCD_GetSwapXYEx (0)));
 
 	/*���ô���У׼ */
-	GUI_TOUCH_Calibrate(GUI_COORD_X, 0, 240-1, TOUCH_AD_RIGHT ,TOUCH_AD_LEFT );
-  GUI_TOUCH_Calibrate(GUI_COORD_Y, 0, 320-1,TOUCH_AD_BOTTOM ,TOUCH_AD_TOP );
+	GUI_TOUCH_Calibrate(GUI_COORD_X, 0, 240-1, TOUCH_AD_LEFT ,TOUCH_AD_RIGHT );
+  GUI_TOUCH_Calibrate(GUI_COORD_Y, 0, 320-1,TOUCH_AD_TOP ,TOUCH_AD_BOTTOM );
   LCD_DBG_SendStr("LCDConf: Config done\r\n");
 }
 
